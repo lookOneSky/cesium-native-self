@@ -8,6 +8,9 @@
 #include <CesiumGeospatial/Ellipsoid.h>
 #include <CesiumGeospatial/Projection.h>
 #include <CesiumRasterOverlays/ActivatedRasterOverlay.h>
+#pragma region das
+#include <CesiumRasterOverlays/RasterOverlay.h>
+#pragma endregion
 #include <CesiumRasterOverlays/RasterOverlayDetails.h>
 #include <CesiumRasterOverlays/RasterOverlayTileProvider.h>
 #include <CesiumRasterOverlays/RasterOverlayUtilities.h>
@@ -74,7 +77,8 @@ RasterMappedTo3DTile::RasterMappedTo3DTile(
       _originalFailed(false) {
   CESIUM_ASSERT(this->_pLoadingTile != nullptr);
 #pragma region das
-  this->mbNeedWaitForLoad = this->_pLoadingTile->getTileProvider().mbNeedWaitForLoad;
+  // 占位瓦片的 TileProvider 尚未就绪，直接读取 Overlay 配置。
+  this->mbNeedWaitForLoad = this->_pLoadingTile->getOverlay().mbNeedWaitForLoad;
 }
 
 RasterMappedTo3DTile::~RasterMappedTo3DTile()

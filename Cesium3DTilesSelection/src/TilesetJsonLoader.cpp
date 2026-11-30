@@ -1484,6 +1484,9 @@ TilesetJsonLoader::loadTileContent(const TileLoadInput& loadInput) {
               if (pSharedAssetSystem) {
                 gltfOptions.pSharedAssetSystem = pSharedAssetSystem;
               }
+#pragma region das
+              auto endTime = std::chrono::high_resolution_clock::now();
+#pragma endregion
               return converter(responseData, gltfOptions, assetFetcher)
                   .thenImmediately(
                       [ellipsoid,
@@ -1492,8 +1495,7 @@ TilesetJsonLoader::loadTileContent(const TileLoadInput& loadInput) {
                        tileUrl,
                        pAssetAccessor,
 #pragma region das
-                       pCompletedRequest = std::move(pCompletedRequest), endTime,
-                       url](
+                       pCompletedRequest = std::move(pCompletedRequest), endTime](
 #pragma endregion
                           GltfConverterResult&& result) mutable {
 #pragma region das
@@ -1505,7 +1507,7 @@ TilesetJsonLoader::loadTileContent(const TileLoadInput& loadInput) {
                                 .count();
                         std::string strValue = "converte took " +
                                                std::to_string(duration1) +
-                                               " ms for URL: " + *url;
+                                               " ms for URL: " + tileUrl;
 												/*logTileLoadResult(
 														pLogger,
 														*url,

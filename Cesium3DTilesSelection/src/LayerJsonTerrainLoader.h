@@ -43,7 +43,7 @@ public:
 
   struct Layer {
 #pragma region das
-    Layer( const std::string& baseUrl, std::string&& version, std::vector<std::string>&& tileTemplateUrls, std::string&& extensionsToRequest,//add CesiumGeometry::QuadtreeRectangleAvailability&& contentAvailability, uint32_t maxZooms, int32_t availabilityLevels);
+    Layer( const std::string& baseUrl, std::string&& version, std::vector<std::string>&& tileTemplateUrls, std::string&& extensionsToRequest, CesiumGeometry::QuadtreeRectangleAvailability&& contentAvailability, uint32_t maxZooms, int32_t availabilityLevels);
 #pragma endregion
 
     std::string baseUrl;

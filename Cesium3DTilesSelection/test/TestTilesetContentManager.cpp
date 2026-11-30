@@ -52,6 +52,11 @@
 #include <CesiumUtility/Math.h>
 #include <CesiumUtility/Uri.h>
 
+#pragma region das
+#include <Cesium3DTilesSelection/RasterMappedTo3DTile.h>
+#include <CesiumRasterOverlays/ActivatedRasterOverlay.h>
+#pragma endregion
+
 #include <doctest/doctest.h>
 #include <glm/common.hpp>
 #include <glm/ext/vector_double3.hpp>
@@ -1171,6 +1176,73 @@ TEST_CASE("Test the tileset content manager's post processing for gltf") {
 
     pManager->unloadTileContent(tile);
   }
+
+#pragma region das
+  SUBCASE("Refresh raster overlays on already loaded geometry")
+  {
+    auto pMockedLoader = std::make_unique<SimpleTilesetContentLoader>();
+    pMockedLoader->mockLoadTileContent = {
+        createGlobeGrid(Cartographic{0.0, 0.0, 100.0}, 2, 2, 0.01),
+        CesiumGeometry::Axis::Z,
+        std::nullopt,
+        std::nullopt,
+        std::nullopt,
+        nullptr,
+        nullptr,
+        {},
+        TileLoadResultState::Success,
+        Ellipsoid::WGS84};
+    pMockedLoader->mockCreateTileChildren = {{}, TileLoadResultState::Failed};
+
+    auto pRootTile = std::make_unique<Tile>(pMockedLoader.get());
+    pRootTile->setTileID("foo");
+    IntrusivePointer<TilesetContentManager> pManager =
+        TilesetContentManager::createFromLoader(
+            externals,
+            {},
+            std::move(pMockedLoader),
+            std::move(pRootTile));
+
+    REQUIRE(pManager->waitUntilIdle(5000.0));
+    REQUIRE(pManager->getRootTile() != nullptr);
+    Tile& tile = *pManager->getRootTile();
+    pManager->loadTileContent(tile, {});
+    REQUIRE(pManager->waitUntilIdle(5000.0));
+    REQUIRE(tile.getState() == TileLoadState::ContentLoaded);
+    REQUIRE(tile.isRenderContent());
+
+    RasterOverlayCollection& overlays = pManager->getRasterOverlayCollection();
+    for (bool bNeedWaitForLoad : {true, false})
+    {
+      IntrusivePointer<RasterOverlay> pOverlay =
+          new DebugColorizeTilesRasterOverlay("RefreshOverlay");
+      pOverlay->mbNeedWaitForLoad = bNeedWaitForLoad;
+      for (int nRefresh = 0; nRefresh < 3; ++nRefresh)
+      {
+        // The provider continuation is queued until main thread tasks run.
+        overlays.add(pOverlay);
+        REQUIRE(overlays.size() == 1);
+        REQUIRE(tile.getMappedRasterTiles().size() == 1);
+        RasterMappedTo3DTile& mapped = tile.getMappedRasterTiles().front();
+        REQUIRE(mapped.getLoadingTile() != nullptr);
+        CHECK(mapped.getLoadingTile()->getState() == RasterOverlayTile::LoadState::Placeholder);
+        CHECK(mapped.getLoadingTile()->getActivatedOverlay().getTileProvider() == nullptr);
+        CHECK(mapped.mbNeedWaitForLoad == bNeedWaitForLoad);
+
+        asyncSystem.dispatchMainThreadTasks();
+        REQUIRE(mapped.getLoadingTile()->getActivatedOverlay().getTileProvider() != nullptr);
+        CHECK(mapped.mbNeedWaitForLoad == bNeedWaitForLoad);
+
+        overlays.remove(pOverlay);
+        CHECK(overlays.size() == 0);
+        CHECK(tile.getMappedRasterTiles().empty());
+        CHECK(tile.getState() == TileLoadState::ContentLoaded);
+      }
+    }
+
+    pManager->unloadTileContent(tile);
+  }
+#pragma endregion
 
   SUBCASE("Generate raster overlay projections") {
     // create mock loader
