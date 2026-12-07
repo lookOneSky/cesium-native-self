@@ -932,7 +932,11 @@ TraversalDetails visitTile(
   }
 
   const bool unconditionallyRefine = tile.getUnconditionallyRefine();
-  const bool refineForSse = !meetsSse && !ancestorMeetsSse;
+#pragma region das
+  // Allow structural nodes to refine while ignoring screen error in coarse mode.
+  const bool refineForSse =
+      !context.options.loadOnlyLod0 && !meetsSse && !ancestorMeetsSse;
+#pragma endregion
 
   // Determine whether to REFINE or RENDER. Note that even if this tile is
   // initially marked for RENDER here, it may later switch to REFINE as a
@@ -991,10 +995,12 @@ TraversalDetails visitTile(
   bool queuedForLoad = false;
 
   if (action == VisitTileAction::Render) {
-    // This tile meets the screen-space error requirement, so we'd like to
-    // render it, if we can.
-    bool mustRefine =
+#pragma region das
+    // Coarse mode also prevents a fallback to previously selected descendants.
+    const bool mustRefine =
+        !context.options.loadOnlyLod0 &&
         mustContinueRefiningToDeeperTiles(tile, lastFrameSelectionState);
+#pragma endregion
     if (mustRefine) {
       action = VisitTileAction::Refine;
       // Loading this tile is very important, because a number of deeper,
@@ -1158,8 +1164,12 @@ TraversalDetails visitTileIfNeeded(
 
   // Culling with children bounds will give us incorrect results with Add
   // refinement, but is a useful optimization for Replace refinement.
+#pragma region das
+  // A coarse tile can cover areas outside its children's bounds.
   bool cullWithChildrenBounds =
+      !context.options.loadOnlyLod0 &&
       tile.getRefine() == TileRefine::Replace && !tile.getChildren().empty();
+#pragma endregion
   for (Tile& child : tile.getChildren()) {
     if (child.getUnconditionallyRefine()) {
       cullWithChildrenBounds = false;
