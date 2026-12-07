@@ -1070,6 +1070,9 @@ TraversalDetails visitTile(
                                      !traversalDetails.anyWereRenderedLastFrame;
 
 #pragma region das
+  // 原逻辑在上一帧已有任意后代显示时，不会因后代未全部就绪而 kick。
+  // 严格模式下，Replace 父瓦片可渲染且选中后代未全部可渲染时，仍强制将此标志设为 true。
+  // 此处 kick 针对渲染；是否移出加载队列由后续 loadingDescendantLimit 等条件另行决定。
   if (context.options.forbidHoles && context.options.mbForbidHolesStrict &&
       !traversalDetails.allAreRenderable &&
       tile.getRefine() == TileRefine::Replace && tile.isRenderable())
