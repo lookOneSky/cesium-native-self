@@ -1751,7 +1751,9 @@ void TilesetContentManager::unloadCachedBytes(
       bool bKeepLevel0 = pDasTileset->mbRemainlevel0;
       for (const Tile* pParent = pTile->getParent(); bKeepLevel0 && pParent; pParent = pParent->getParent())
       {
-        bKeepLevel0 = !pParent->isRenderContent();
+        // KeepLod0 保留结构节点及每分支的首个有效粗层，覆盖边界与 loadOnlyLod0 保持一致。
+        // 是否保留由 mbRemainlevel0 控制，不依赖 loadOnlyLod0 是否开启。
+        bKeepLevel0 = pParent->needsChildLodCoverage();
       }
       if (pTile->isSlowLoad() || bKeepLevel0)
       {

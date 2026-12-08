@@ -552,6 +552,12 @@ bool Tile::getUnconditionallyRefine() const{
     return bRefine;
 }
 
+bool Tile::needsChildLodCoverage() const
+{
+  // 与 loadOnlyLod0 的结构节点细化规则一致：外部引用和强制细化节点仍需子级覆盖。
+  return this->isExternalContent() || this->getUnconditionallyRefine();
+}
+
 bool Tile::checkPolygonIntersection(std::shared_ptr<const CesiumGeospatial::CartographicPolygon> polygon) const {
     // 如果多边形为空，认为不相交
     if (!polygon) {

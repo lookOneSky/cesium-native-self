@@ -886,6 +886,18 @@ TraversalDetails visitVisibleChildrenNearToFar(
   TraversalDetails traversalDetails;
   // TODO: actually visit near-to-far, rather than in order of occurrence.
   for (Tile& child : tile.getChildren()) {
+#pragma region das
+    // 正常 LOD 模式下仅用驻留后代临时覆盖未就绪的 SSE 目标，缺失分支由上层父块兜底。
+    // loadOnlyLod0 开启时跳过此补偿，避免最粗层模式回退到细层。
+    if (context.options.forbidHoles && context.options.mbForbidHolesStrict &&
+        !context.options.loadOnlyLod0 && ancestorMeetsSse &&
+        tile.getRefine() == TileRefine::Replace &&
+        child.getReferenceCount() == 0 && !child.isRenderable())
+    {
+      traversalDetails.allAreRenderable = false;
+      continue;
+    }
+#pragma endregion
     const TraversalDetails childTraversal = visitTileIfNeeded(
         context,
         frameState,
@@ -933,7 +945,7 @@ TraversalDetails visitTile(
 
   const bool unconditionallyRefine = tile.getUnconditionallyRefine();
 #pragma region das
-  // Allow structural nodes to refine while ignoring screen error in coarse mode.
+  // loadOnlyLod0 开启时不按 SSE 细化，结构节点仍向下寻找首个有效 Lod0 覆盖。
   const bool refineForSse =
       !context.options.loadOnlyLod0 && !meetsSse && !ancestorMeetsSse;
 #pragma endregion
@@ -996,7 +1008,29 @@ TraversalDetails visitTile(
 
   if (action == VisitTileAction::Render) {
 #pragma region das
-    // Coarse mode also prevents a fallback to previously selected descendants.
+    // 新视图没有细化历史时，也可用驻留子分支覆盖尚未就绪的 SSE 目标父块。
+    // 仅在 loadOnlyLod0 关闭时启用；最粗层模式不使用细层后代临时替代。
+    if (!context.options.loadOnlyLod0 && context.options.forbidHoles &&
+        context.options.mbForbidHolesStrict &&
+        tile.getRefine() == TileRefine::Replace && !tile.isRenderable())
+    {
+      for (const Tile& oChildTile : tile.getChildren())
+      {
+        if (oChildTile.getReferenceCount() == 0 && !oChildTile.isRenderable())
+        {
+          continue;
+        }
+        if (!ancestorMeetsSse)
+        {
+          addTileToLoadQueue(context, frameState, tile, TileLoadPriorityGroup::Urgent, tilePriority);
+        }
+        addCurrentTileToTilesFadingOutIfPreviouslyRendered(frameState.viewGroup, tile, result);
+        traversalState.currentState() = TileSelectionState(TileSelectionState::Result::Refined);
+        return visitVisibleChildrenNearToFar(context, frameState, depth, true, tile, result);
+      }
+    }
+
+    // loadOnlyLod0 开启时忽略上一帧的细层选择，避免从 Lod0 回退到旧后代。
     const bool mustRefine =
         !context.options.loadOnlyLod0 &&
         mustContinueRefiningToDeeperTiles(tile, lastFrameSelectionState);
@@ -1168,7 +1202,7 @@ TraversalDetails visitTileIfNeeded(
   // Culling with children bounds will give us incorrect results with Add
   // refinement, but is a useful optimization for Replace refinement.
 #pragma region das
-  // A coarse tile can cover areas outside its children's bounds.
+  // loadOnlyLod0 开启时按粗块自身范围裁剪，避免子块范围较小导致 Lod0 被误裁。
   bool cullWithChildrenBounds =
       !context.options.loadOnlyLod0 &&
       tile.getRefine() == TileRefine::Replace && !tile.getChildren().empty();

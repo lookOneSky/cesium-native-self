@@ -1,4 +1,7 @@
 #include "SimplePrepareRendererResource.h"
+#pragma region das
+#include "TilesetContentManager.h"
+#pragma endregion
 
 #include <Cesium3DTiles/GroupMetadata.h>
 #include <Cesium3DTiles/MetadataQuery.h>
@@ -340,6 +343,33 @@ TEST_CASE("Test replace refinement for render") {
     }
   }
 
+#pragma region das
+  SUBCASE("Strict replacement keeps the parent until all four children are ready") {
+    tileset.getOptions().forbidHoles = true;
+    tileset.getOptions().mbForbidHolesStrict = true;
+
+    ViewState oCameraView = zoomToTileset(tileset);
+    for (int nFrame = 0; nFrame < 4; ++nFrame) {
+      tilesetExternals.asyncSystem.dispatchMainThreadTasks();
+      const auto& oFrameResult =
+          tileset.updateViewGroup(tileset.getDefaultViewGroup(), {oCameraView});
+      if (nFrame == 0) {
+        REQUIRE(oFrameResult.tilesToRenderThisFrame.size() == 1);
+        CHECK(oFrameResult.tilesToRenderThisFrame.front() == root);
+        CHECK(oFrameResult.tilesFadingOut.count(root) == 0);
+      } else {
+        REQUIRE(oFrameResult.tilesToRenderThisFrame.size() == 4);
+        for (const auto& pChild : oFrameResult.tilesToRenderThisFrame) {
+          CHECK(pChild->getParent() == root);
+          CHECK(pChild->getState() == TileLoadState::Done);
+        }
+      }
+      tilesetExternals.asyncSystem.dispatchMainThreadTasks();
+      tileset.loadTiles();
+    }
+  }
+#pragma endregion
+
   SUBCASE("Parent meets sse but not renderable") {
     // Zoom to tileset. Expect the root will not meet sse in this configure
     ViewState viewState = zoomToTileset(tileset);
@@ -580,6 +610,75 @@ TEST_CASE("Test replace refinement for render") {
     std::vector<ViewState> empty;
     tileset.updateViewGroupOffline(tileset.getDefaultViewGroup(), empty);
   }
+#pragma region das
+  SUBCASE("Strict replacement covers a reloading parent in a new view")
+  {
+    Tileset oCoverageTileset(tilesetExternals, "tileset.json");
+    auto& oCoverageOptions = oCoverageTileset.getOptions();
+    oCoverageOptions.forbidHoles = true;
+    oCoverageOptions.mbForbidHolesStrict = true;
+    oCoverageOptions.preloadAncestors = false;
+    initializeTileset(oCoverageTileset);
+    Tile* pExternalRoot = oCoverageTileset.getRootTile();
+    REQUIRE(pExternalRoot);
+    REQUIRE(pExternalRoot->getChildren().size() == 1);
+    Tile& oParentTile = pExternalRoot->getChildren().front();
+    const ViewState oDetailedView = zoomToTileset(oCoverageTileset);
+    // 推进指定视图的一帧更新与加载。
+    auto fnUpdateFrame = [&](TilesetViewGroup& oViewGroup, const ViewState& oView) -> const ViewUpdateResult&
+    {
+      tilesetExternals.asyncSystem.dispatchMainThreadTasks();
+      const auto& oFrameResult = oCoverageTileset.updateViewGroup(oViewGroup, {oView});
+      tilesetExternals.asyncSystem.dispatchMainThreadTasks();
+      oCoverageTileset.loadTiles();
+      return oFrameResult;
+    };
+    // 检查四个子块均已加载，并全部选中渲染。
+    auto fnCheckChildrenRendered = [&](const ViewUpdateResult& oFrameResult)
+    {
+      REQUIRE(oFrameResult.tilesToRenderThisFrame.size() == 4);
+      for (const Tile& oChildTile : oParentTile.getChildren())
+      {
+        CHECK(oChildTile.getState() == TileLoadState::Done);
+        CHECK(std::count(oFrameResult.tilesToRenderThisFrame.begin(),
+                         oFrameResult.tilesToRenderThisFrame.end(), &oChildTile) == 1);
+      }
+    };
+    // 近景按正常 SSE 细化，父块就绪也继续显示细节子块。
+    auto& oDefaultViewGroup = oCoverageTileset.getDefaultViewGroup();
+    fnUpdateFrame(oDefaultViewGroup, oDetailedView);
+    fnCheckChildrenRendered(fnUpdateFrame(oDefaultViewGroup, oDetailedView));
+    REQUIRE(oParentTile.getState() == TileLoadState::Done);
+    REQUIRE(!doesTileMeetSSE(oDetailedView, oParentTile, oCoverageTileset));
+
+    // 仅卸载父块，保留上一视图已加载的子块。
+    auto* pContentManager = oParentTile.getLoader()->getOwner();
+    REQUIRE(pContentManager->unloadTileContent(oParentTile) ==
+            UnloadTileContentResult::Remove);
+    REQUIRE(oParentTile.getState() == TileLoadState::Unloaded);
+
+    // 远景已满足父块 SSE，但新视图没有历史，先由驻留子块临时覆盖。
+    const glm::dvec3 vecZoomOutPosition =
+        oDetailedView.getPosition() - oDetailedView.getDirection() * 2500.0;
+    const ViewState oZoomOutView(
+        vecZoomOutPosition,
+        oDetailedView.getDirection(),
+        oDetailedView.getUp(),
+        oDetailedView.getViewportSize(),
+        oDetailedView.getHorizontalFieldOfView(),
+        oDetailedView.getVerticalFieldOfView(),
+        Ellipsoid::WGS84);
+    REQUIRE(doesTileMeetSSE(oZoomOutView, oParentTile, oCoverageTileset));
+    TilesetViewGroup oNewViewGroup;
+    fnCheckChildrenRendered(fnUpdateFrame(oNewViewGroup, oZoomOutView));
+
+    // 父块重新就绪后，按正常 SSE 选择父块。
+    const auto& oParentFrameResult = fnUpdateFrame(oNewViewGroup, oZoomOutView);
+    REQUIRE(oParentTile.getState() == TileLoadState::Done);
+    REQUIRE(oParentFrameResult.tilesToRenderThisFrame.size() == 1);
+    CHECK(oParentFrameResult.tilesToRenderThisFrame.front() == &oParentTile);
+  }
+#pragma endregion
 }
 
 TEST_CASE("Test additive refinement") {

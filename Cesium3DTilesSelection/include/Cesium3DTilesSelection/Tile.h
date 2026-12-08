@@ -388,6 +388,9 @@ public:
 #pragma region das
   bool getUnconditionallyRefine() const;
 
+  /** 供 Lod0 保留与预加载使用，与 loadOnlyLod0 一致地向结构节点的子级寻找最粗覆盖。 */
+  bool needsChildLodCoverage() const;
+
 #pragma endregion
 
   /**
